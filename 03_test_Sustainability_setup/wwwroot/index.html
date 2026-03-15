@@ -1,0 +1,207 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Todo List</title>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: system-ui, -apple-system, sans-serif;
+      background: #f3f4f6;
+      color: #1f2937;
+      min-height: 100vh;
+      padding: 2rem 1rem;
+    }
+
+    header {
+      text-align: center;
+      margin-bottom: 2rem;
+    }
+
+    header h1 {
+      font-size: 2rem;
+      font-weight: 700;
+      color: #111827;
+    }
+
+    header p {
+      color: #6b7280;
+      margin-top: 0.25rem;
+      font-size: 0.95rem;
+    }
+
+    #todo-list {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+      gap: 1.25rem;
+      max-width: 1100px;
+      margin: 0 auto;
+    }
+
+    .card {
+      background: #ffffff;
+      border-radius: 12px;
+      padding: 1.25rem 1.5rem;
+      box-shadow: 0 1px 4px rgba(0,0,0,0.08), 0 4px 12px rgba(0,0,0,0.06);
+      display: flex;
+      flex-direction: column;
+      gap: 0.75rem;
+      transition: transform 0.15s ease, box-shadow 0.15s ease;
+    }
+
+    .card:hover {
+      transform: translateY(-2px);
+      box-shadow: 0 4px 8px rgba(0,0,0,0.1), 0 8px 20px rgba(0,0,0,0.08);
+    }
+
+    .card-title {
+      font-size: 1.05rem;
+      font-weight: 600;
+      color: #111827;
+    }
+
+    .card-meta {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.5rem;
+    }
+
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.3rem;
+      font-size: 0.78rem;
+      font-weight: 500;
+      padding: 0.25rem 0.65rem;
+      border-radius: 999px;
+    }
+
+    /* Status badges */
+    .status-done       { background: #d1fae5; color: #065f46; }
+    .status-inprogress { background: #dbeafe; color: #1e40af; }
+    .status-notstarted { background: #f3f4f6; color: #374151; border: 1px solid #d1d5db; }
+
+    /* Priority badges */
+    .priority-high   { background: #fee2e2; color: #991b1b; }
+    .priority-medium { background: #fef3c7; color: #92400e; }
+    .priority-low    { background: #ecfdf5; color: #065f46; }
+    .priority-other  { background: #f3f4f6; color: #374151; border: 1px solid #d1d5db; }
+
+    .due-date {
+      font-size: 0.82rem;
+      color: #6b7280;
+      margin-top: auto;
+    }
+
+    .due-date span {
+      font-weight: 500;
+      color: #374151;
+    }
+
+    #error-msg {
+      text-align: center;
+      color: #dc2626;
+      margin-top: 3rem;
+      font-size: 1rem;
+    }
+
+    #loading {
+      text-align: center;
+      color: #6b7280;
+      margin-top: 3rem;
+      font-size: 1rem;
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>Todo List</h1>
+    <p>All tasks at a glance</p>
+  </header>
+
+  <div id="loading">Loading tasks…</div>
+  <div id="error-msg" hidden></div>
+  <div id="todo-list" hidden></div>
+
+  <script>
+    const API_URL = '/api/todoitems';
+
+    function statusClass(status) {
+      if (!status) return 'status-notstarted';
+      const s = status.toLowerCase().replace(/\s/g, '');
+      if (s === 'done') return 'status-done';
+      if (s === 'inprogress') return 'status-inprogress';
+      return 'status-notstarted';
+    }
+
+    function priorityClass(priority) {
+      if (!priority) return 'priority-other';
+      const p = priority.toLowerCase();
+      if (p === 'høj' || p === 'high') return 'priority-high';
+      if (p === 'medium') return 'priority-medium';
+      if (p === 'lav' || p === 'low') return 'priority-low';
+      return 'priority-other';
+    }
+
+    function formatDate(dateStr) {
+      if (!dateStr) return '—';
+      const d = new Date(dateStr);
+      return d.toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' });
+    }
+
+    function createCard(item) {
+      const card = document.createElement('div');
+      card.className = 'card';
+
+      card.innerHTML = `
+        <div class="card-title">${escapeHtml(item.title)}</div>
+        <div class="card-meta">
+          <span class="badge ${statusClass(item.status)}">${escapeHtml(item.status ?? 'Unknown')}</span>
+          <span class="badge ${priorityClass(item.priority)}">${escapeHtml(item.priority ?? 'Unknown')}</span>
+        </div>
+        <div class="due-date">Due: <span>${formatDate(item.dueDate)}</span></div>
+      `;
+
+      return card;
+    }
+
+    function escapeHtml(text) {
+      return String(text)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+    }
+
+    async function loadTodos() {
+      const loading = document.getElementById('loading');
+      const errorMsg = document.getElementById('error-msg');
+      const list = document.getElementById('todo-list');
+
+      try {
+        const response = await fetch(API_URL);
+        if (!response.ok) throw new Error(`Server returned ${response.status}`);
+        const items = await response.json();
+
+        loading.hidden = true;
+        list.hidden = false;
+
+        if (items.length === 0) {
+          list.innerHTML = '<p style="text-align:center;color:#6b7280;">No todo items found.</p>';
+          return;
+        }
+
+        items.forEach(item => list.appendChild(createCard(item)));
+      } catch (err) {
+        loading.hidden = true;
+        errorMsg.hidden = false;
+        errorMsg.textContent = `Failed to load tasks: ${err.message}`;
+      }
+    }
+
+    loadTodos();
+  </script>
+</body>
+</html>
